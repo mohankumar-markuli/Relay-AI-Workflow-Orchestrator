@@ -1,0 +1,51 @@
+services:
+  mock-world:
+    build: .
+    command: ["python", "relay-capstone-main/scripts/mock_world.py", "--port", "9210"]
+    ports:
+      - "9210:9210"
+
+  api:
+    build: .
+    command: ["uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=sqlite:////data/relay.db
+      - MOCK_WORLD_URL=http://mock-world:9210
+      - WORKER_EMBEDDED=false
+    volumes:
+      - relay_data:/data
+    depends_on:
+      - mock-world
+
+  worker:
+    build: .
+    command: ["python", "-m", "src.worker.runner"]
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=sqlite:////data/relay.db
+      - MOCK_WORLD_URL=http://mock-world:9210
+    volumes:
+      - relay_data:/data
+    depends_on:
+      - api
+      - mock-world
+
+  ui:
+    build: .
+    command: ["streamlit", "run", "src/ui/streamlit_app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+    ports:
+      - "8501:8501"
+    environment:
+      - RELAY_API_URL=http://api:8080
+      - RELAY_API_TOKEN=${RELAY_API_TOKEN:-relay-demo-token}
+      - MOCK_WORLD_URL=http://mock-world:9210
+    depends_on:
+      - api
+
+volumes:
+  relay_data:
