@@ -12,7 +12,7 @@ from src.engine.validator import validate_workflow_definition
 
 
 def test_seed_workflows_are_valid() -> None:
-    seed_path = Path(__file__).resolve().parents[1] / "relay-capstone-main" / "data" / "seed_workflows.json"
+    seed_path = Path(__file__).resolve().parents[1] / "data" / "seed_workflows.json"
     seeds = json.loads(seed_path.read_text(encoding="utf-8"))["workflows"]
     for wf in seeds:
         validate_workflow_definition(wf)

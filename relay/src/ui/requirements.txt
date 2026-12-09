@@ -1,0 +1,5 @@
+# Minimal dependencies for Streamlit Community Cloud (it reads the requirements
+# file next to the entrypoint first). The console only talks to the Relay API.
+streamlit>=1.39.0
+httpx>=0.27.0
+pandas>=2.2.0

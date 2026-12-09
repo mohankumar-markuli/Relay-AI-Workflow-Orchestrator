@@ -1,0 +1,36 @@
+# Render Blueprint (free tier). Deploy: Render Dashboard -> New -> Blueprint -> pick this repo.
+# Secrets marked `sync: false` are entered in the dashboard and never committed.
+services:
+  - type: web
+    name: relay-mock-world
+    runtime: docker
+    rootDir: relay
+    plan: free
+    dockerCommand: sh -c "python scripts/mock_world.py --port $PORT"
+    healthCheckPath: /health
+
+  - type: web
+    name: relay-api
+    runtime: docker
+    rootDir: relay
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: RELAY_ENV
+        value: production
+      - key: WORKER_EMBEDDED       # free plan has no background workers -> run worker in-process
+        value: "true"
+      - key: MONGODB_DB
+        value: relay
+      - key: MONGODB_URI           # MongoDB Atlas M0 SRV string
+        sync: false
+      - key: RELAY_API_TOKEN
+        generateValue: true
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: AI_PROVIDER_MODE
+        value: openrouter
+      - key: OPENROUTER_MODEL
+        value: google/gemini-2.0-flash-001
+      - key: MOCK_WORLD_URL        # e.g. https://relay-mock-world.onrender.com
+        sync: false

@@ -24,7 +24,7 @@ from croniter import croniter
 
 from src.ai.provider import AIProvider
 from src.core.config import get_settings
-from src.db.mongo import init_db, utcnow
+from src.db.mongo import get_db, utcnow
 from src.db.repositories import Repositories
 from src.db.seed import seed_workflows
 from src.engine.orchestrator import process_run
@@ -81,7 +81,7 @@ def run_once(
 def run_worker_loop(stop_event: threading.Event | None = None) -> None:
     """Poll the durable queue until interrupted (SIGINT/SIGTERM or stop_event)."""
     settings = get_settings()
-    init_db()
+    get_db()
     repos = Repositories()
     seed_workflows(repos)
 

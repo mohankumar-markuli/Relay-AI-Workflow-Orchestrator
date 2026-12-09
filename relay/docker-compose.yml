@@ -1,51 +1,70 @@
+# Local full stack: MongoDB + mock world + API + worker + Streamlit console.
+#   cp .env.example .env   (set OPENROUTER_API_KEY or AI_PROVIDER_MODE=mock)
+#   docker compose up --build
 services:
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   mock-world:
     build: .
-    command: ["python", "relay-capstone-main/scripts/mock_world.py", "--port", "9210"]
+    command: ["python", "scripts/mock_world.py", "--port", "9210"]
+    healthcheck:
+      disable: true
     ports:
       - "9210:9210"
 
   api:
     build: .
-    command: ["uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8080"]
+    env_file: .env
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+      MOCK_WORLD_URL: http://mock-world:9210
+      WORKER_EMBEDDED: "false"
+      PORT: "8080"
     ports:
       - "8080:8080"
-    env_file:
-      - .env
-    environment:
-      - DATABASE_URL=sqlite:////data/relay.db
-      - MOCK_WORLD_URL=http://mock-world:9210
-      - WORKER_EMBEDDED=false
-    volumes:
-      - relay_data:/data
     depends_on:
-      - mock-world
+      mongo:
+        condition: service_healthy
+      mock-world:
+        condition: service_started
 
   worker:
     build: .
     command: ["python", "-m", "src.worker.runner"]
-    env_file:
-      - .env
+    env_file: .env
     environment:
-      - DATABASE_URL=sqlite:////data/relay.db
-      - MOCK_WORLD_URL=http://mock-world:9210
-    volumes:
-      - relay_data:/data
+      MONGODB_URI: mongodb://mongo:27017
+      MOCK_WORLD_URL: http://mock-world:9210
+    healthcheck:
+      disable: true
+    restart: unless-stopped
     depends_on:
-      - api
-      - mock-world
+      mongo:
+        condition: service_healthy
 
   ui:
     build: .
     command: ["streamlit", "run", "src/ui/streamlit_app.py", "--server.port=8501", "--server.address=0.0.0.0"]
+    environment:
+      RELAY_API_URL: http://api:8080
+      RELAY_API_TOKEN: ${RELAY_API_TOKEN:-relay-demo-token}
+      MOCK_WORLD_URL: http://mock-world:9210
+    healthcheck:
+      disable: true
     ports:
       - "8501:8501"
-    environment:
-      - RELAY_API_URL=http://api:8080
-      - RELAY_API_TOKEN=${RELAY_API_TOKEN:-relay-demo-token}
-      - MOCK_WORLD_URL=http://mock-world:9210
     depends_on:
       - api
 
 volumes:
-  relay_data:
+  mongo_data:

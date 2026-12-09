@@ -126,6 +126,13 @@ elif page == "Workflows & Trigger":
                     value=json.dumps(default_payload, indent=2),
                     height=180,
                 )
+                webhook_secret = ""
+                if trigger_type == "webhook":
+                    webhook_secret = st.text_input(
+                        "X-Relay-Secret (leave empty to use the manual trigger API instead)",
+                        type="password",
+                        help="Secrets are never returned by the API. Seed secrets are in data/seed_workflows.json.",
+                    )
 
                 if st.button("🚀 Trigger Workflow", type="primary"):
                     try:
@@ -133,13 +140,12 @@ elif page == "Workflows & Trigger":
                     except json.JSONDecodeError as exc:
                         st.error(f"Invalid JSON payload: {exc}")
                     else:
-                        if trigger_type == "webhook":
-                            secret = (wf_detail.get("definition", {}).get("trigger") or {}).get("secret", "")
+                        if trigger_type == "webhook" and webhook_secret:
                             t_code, t_resp = api_request(
                                 "POST",
                                 f"/hooks/{selected_id}",
                                 json_body=parsed_payload,
-                                extra_headers={"X-Relay-Secret": secret},
+                                extra_headers={"X-Relay-Secret": webhook_secret},
                             )
                         else:
                             t_code, t_resp = api_request(

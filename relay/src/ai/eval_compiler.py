@@ -18,7 +18,7 @@ def run_nl_eval(
     ai_provider: AIProvider | None = None,
 ) -> dict[str, Any]:
     """Evaluate the NL compiler against all labeled cases in nl_eval.jsonl."""
-    path = eval_path or (PROJECT_ROOT / "relay-capstone-main" / "data" / "nl_eval.jsonl")
+    path = eval_path or (PROJECT_ROOT / "data" / "nl_eval.jsonl")
     provider = ai_provider or build_ai_provider()
 
     cases_out: list[dict[str, Any]] = []

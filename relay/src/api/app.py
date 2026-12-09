@@ -13,7 +13,8 @@ from src.api.deps import get_api_rate_limiter
 from src.api.routes import approvals, health, hooks, runs, workflows
 from src.core.config import get_settings
 from src.core.exceptions import RelayError
-from src.db.database import db_session, init_db
+from src.db.mongo import get_db
+from src.db.repositories import Repositories
 from src.db.seed import seed_workflows
 from src.worker.runner import run_worker_loop
 
@@ -21,9 +22,8 @@ from src.worker.runner import run_worker_loop
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     settings = get_settings()
-    init_db()
-    with db_session() as session:
-        seed_workflows(session)
+    get_db()  # connect lazily + ensure indexes
+    seed_workflows(Repositories())
 
     stop_event: threading.Event | None = None
     worker_thread: threading.Thread | None = None
