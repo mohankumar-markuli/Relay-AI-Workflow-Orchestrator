@@ -31,6 +31,6 @@ services:
       - key: AI_PROVIDER_MODE
         value: openrouter
       - key: OPENROUTER_MODEL
-        value: google/gemini-2.0-flash-001
+        value: openrouter/free
       - key: MOCK_WORLD_URL        # e.g. https://relay-mock-world.onrender.com
         sync: false

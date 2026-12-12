@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     # OpenRouter / AI provider
     openrouter_api_key: str = ""
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
-    openrouter_model: str = "google/gemini-2.0-flash-001"
+    openrouter_model: str = "openrouter/free"
     ai_provider_mode: str = "openrouter"  # "openrouter" | "mock"
 
     # Rate limiting, timeouts and retries

@@ -86,8 +86,9 @@ class OpenRouterProvider(AIProvider):
             "model": self.model,
             "messages": messages,
             "temperature": temperature,
+            "max_tokens": 1024,
         }
-        if response_schema is not None:
+        if response_schema is not None and not (self.model.endswith(":free") or self.model == "openrouter/free"):
             payload["response_format"] = {"type": "json_object"}
 
         headers = {
