@@ -1,79 +1,105 @@
 # Relay Architecture & System Design
 
-## 1. High-Level Architecture
+## 1. System Overview
 
-Relay separates **request intake (API)**, **durable state & queuing (Persistence)**, **background execution (Worker)**, **AI inference (Provider Adapter)**, and **operator visibility (Streamlit Console)**.
+Relay is a durable, AI-first workflow orchestration platform built on **FastAPI**, **MongoDB**, **OpenRouter**, and **Streamlit**. It cleanly separates HTTP intake, business use cases, persistence, durable background execution, AI inference, and operator visibility.
 
 ```mermaid
 flowchart LR
-    Ext["External Webhooks / Clients"] -->|"X-Relay-Secret / Bearer Token"| RL["Rate Limiter Middleware"]
+    Clients["Webhooks / API Clients"] -->|"X-Relay-Secret / Bearer Token"| RL["Token Bucket Rate Limiter"]
     UI["Streamlit Console"] -->|"REST API"| RL
-    RL --> API["FastAPI Server"]
-    API -->|"Snapshot + Enqueue"| DB[("SQLite WAL / PostgreSQL")]
-    Worker["Background Worker Loop"] -->|"CAS Lease + Persist-then-Advance"| DB
-    Worker -->|"Idempotency-Key + Timeout"| World["Mock World / External HTTP"]
-    Worker -->|"Token Bucket + Schema Repair"| AI["OpenRouter / Mock Adapter"]
+    RL --> API["FastAPI Routes (src/api/)"]
+    API --> SVC["Application Services (src/services/)"]
+    SVC --> REPO["MongoDB Repositories (src/db/)"]
+    REPO --> MONGO[("MongoDB 7 / Atlas M0")]
+    WORKER["Durable Worker Loop (src/worker/)"] -->|"Atomic findOneAndUpdate Lease"| MONGO
+    WORKER -->|"Persist-then-Advance"| ENGINE["RunExecutor State Machine (src/engine/)"]
+    ENGINE -->|"Idempotency-Key + Timeout"| WORLD["Mock World / External HTTP"]
+    ENGINE -->|"Outbound Rate Limit + Schema Repair"| AI["OpenRouter / Mock Adapter (src/ai/)"]
 ```
 
-## 2. Core Components
+## 2. Layered Module Architecture
 
-1. **FastAPI REST Layer (`src/api/`)**:
-   - Validates Bearer tokens (`Authorization: Bearer <token>`) and per-workflow webhook secrets (`X-Relay-Secret` via `hmac.compare_digest`).
-   - Enforces inbound **Token Bucket Rate Limiting** (`RATE_LIMIT_REQUESTS_PER_MINUTE`), returning `429 Too Many Requests` with `X-RateLimit-*` and `Retry-After` headers.
-   - Never executes workflows inline; every trigger snapshots the published workflow definition onto `runs` and inserts a `queue_jobs` row.
-2. **Orchestration Engine (`src/engine/`)**:
-   - **Catalog & Validator**: Validates draft definitions against `relay-capstone-main/data/node_catalog.json` before publishing.
-   - **Template Resolver**: Strict dotted-path lookup (`{{trigger.body.*}}`, `{{nodes.*.output.*}}`); missing paths fail the step instead of silently rendering empty strings.
-   - **Step Runner**: Implements **persist-then-advance** semantics, `max_steps` / `timeout_seconds` / `max_ai_tokens` caps, cooperative cancellation, and engine-enforced `approval` gating for `order_action`.
-3. **Durable Worker (`src/worker/runner.py`)**:
-   - Polls `queue_jobs` using atomic Compare-And-Swap (`UPDATE ... WHERE id = ? AND status = 'pending'`) with a lease (`worker_lease_seconds`).
-   - Reclaims expired leases on every tick so a crashed (`kill -9`) worker's in-flight runs are automatically recovered.
-   - Ticks `schedules` for cron-triggered workflows.
-4. **AI Provider Adapter (`src/ai/provider.py`)**:
-   - Abstracts `OpenRouterProvider` and `MockAIProvider` behind `AIProvider`.
-   - Enforces outbound rate limiting (`AI_RATE_LIMIT_RPM`), request timeouts (`AI_TIMEOUT_SECONDS`), JSON Schema validation, and 1 automatic repair retry with the validation error appended.
+| Layer | Directory | Responsibility |
+|---|---|---|
+| **API (Transport)** | `src/api/` | Thin HTTP routes, Pydantic request/response schemas, Bearer & webhook secret auth, `429` rate-limit middleware, secret redaction (`***redacted***`). |
+| **Services (Use Cases)** | `src/services/` | Workflow draft/publish lifecycle, run triggering with definition snapshotting, cooperative cancellation, approval decision orchestration. |
+| **Engine (State Machine)** | `src/engine/` | Catalog loader, publish validator, strict `{{...}}` template resolver, node executors (`http_request`, `condition`, `delay`, `notify`, `ai`, `approval`, `order_action`), and `RunExecutor`. |
+| **Persistence (MongoDB)** | `src/db/` | Shared `MongoClient` + index bootstrap (`mongo.py`), repository facade (`repositories.py`), idempotent seed loader (`seed.py`). |
+| **Worker (Scheduler & Loop)** | `src/worker/` | Lease acquisition, expired-lease reclamation, cron schedule ticker (`croniter`), runs standalone (`python -m src.worker.runner`) or embedded (`WORKER_EMBEDDED=true`). |
+| **AI Adapter & Compiler** | `src/ai/` | `AIProvider` interface, rate-limited `OpenRouterProvider`, deterministic `MockAIProvider`, and Natural Language Workflow Compiler (`compiler.py`, `eval_compiler.py`). |
+| **Console UI** | `src/ui/` | Streamlit operator console for workflows, live traces, approvals, NL compiler, and mock-world chaos controls. |
 
-## 3. Data Model
+## 3. MongoDB Document Model
 
-- **`workflows`**: `id`, `name`, `description`, `status` (`draft` | `published`), `definition` (JSON), timestamps.
-- **`runs`**: `run_id`, `workflow_id`, `definition_snapshot` (immutable copy captured at trigger time), `status`, `trigger_type`, `input_data`, `current_node_id`, `steps_executed`, `ai_tokens_used`, `error`, `cancel_requested`, timestamps.
-- **`steps`**: `id`, `run_id`, `node_id`, `node_type`, `sequence`, `status`, `attempt`, `resolved_input`, `output`, `error`, `tokens_prompt`, `tokens_completion`, `idempotency_key`, timing. Indexed on `(run_id, sequence)`.
-- **`approvals`**: `id`, `run_id`, `node_id`, `message`, `status` (`pending` | `approved` | `rejected` | `cancelled`), `decided_by`, `decided_at`.
-- **`queue_jobs`**: `id`, `run_id`, `status` (`pending` | `leased` | `done`), `available_at`, `lease_owner`, `lease_expires_at`, `attempts`.
-- **`schedules`**: `id`, `workflow_id`, `cron`, `next_fire_at`, `enabled`.
+Relay uses **5 collections** in MongoDB, designed around single-document atomicity:
+
+1. **`workflows`** (`_id = workflow_id`)
+   - Stores `name`, `description`, `status` (`draft` | `published`), full JSON `definition`, `created_at`, `updated_at`.
+   - Indexes: `(status)`, `(created_at DESC)`.
+2. **`runs`** (`_id = run_id`)
+   - Stores `workflow_id`, immutable `definition_snapshot`, `status`, `trigger_type`, `input`, `current_node_id`, `steps_executed`, `ai_tokens_used`, `error`, `cancel_requested`, timestamps, and an **embedded `steps[]` array** where `steps[i]` is execution sequence `i + 1`.
+   - Because `runs` and `steps[]` live in one document, persisting step completion and advancing `current_node_id` / `steps_executed` happen in a **single atomic `update_one`** — no multi-document transaction required.
+   - Indexes: `(workflow_id, created_at DESC)`, `(status, created_at DESC)`.
+3. **`approvals`** (`_id = apr_<run_suffix>_<sequence>`)
+   - Deterministic ID makes approval creation idempotent across crash-resumes.
+   - Stores `run_id`, `node_id`, `sequence`, resolved `message`, `status` (`pending` | `approved` | `rejected` | `cancelled`), `decided_by`, `decided_at`.
+   - Indexes: `(status, created_at DESC)`, `(run_id)`.
+4. **`queue_jobs`** (`_id = run_id`)
+   - One job document per run; enqueueing is an upsert so duplicate wake-ups collapse cleanly.
+   - Stores `status` (`pending` | `leased` | `done`), `available_at`, `lease_owner`, `lease_expires_at`, `attempts`.
+   - Indexes: `(status, available_at ASC)`, `(status, lease_expires_at ASC)`.
+5. **`schedules`** (`_id = sch_<workflow_id>`)
+   - Stores `workflow_id` (unique), `cron`, `next_fire_at`, `enabled`.
+   - Workers advance `next_fire_at` via Compare-And-Set so two workers never double-fire a cron tick.
 
 ## 4. Run State Machine
 
 ```mermaid
 stateDiagram-v2
-    [*] --> queued: Trigger / Webhook / Schedule
+    [*] --> queued: Manual / Webhook / Schedule Trigger
     queued --> running: Worker claims lease
     queued --> cancelled: POST /runs/{id}/cancel
     running --> waiting_approval: Approval node reached
     running --> succeeded: Next node is null
-    running --> failed: Step error or cap exceeded
+    running --> failed: Step failure or cap exceeded
     running --> cancelled: Cooperative cancel_requested
-    waiting_approval --> queued: POST /approvals/{id}/approve
+    waiting_approval --> running: POST /approvals/{id}/approve + worker resume
     waiting_approval --> cancelled: POST /approvals/{id}/reject or /cancel
 ```
 
-## 5. Crash Recovery & Exactly-Once Side Effects
+## 5. Durability, Crash Recovery & Exactly-Once Side Effects
 
 ### The Crash Window
-The critical failure window occurs **after** an external side-effect call (`notify`, `order_action`, mutating `http_request`) succeeds on the target service, **but before** the worker commits the `StepModel` completion to the database.
+The hardest failure window in any workflow engine is **after** an external side effect (`notify`, `order_action`, mutating `http_request`) succeeds on the remote system, **but before** the worker writes the step result to the database.
 
-### Recovery Design
-1. **Before Execution**: The engine persists a `StepModel` (`status='running'`, `sequence=N`, `idempotency_key='{run_id}:{node_id}:{sequence}'`).
-2. **Stable Key**: The idempotency key intentionally **excludes the attempt number** so retries and post-crash resumes send the exact same key for that step execution.
-3. **On Resume**: When a new worker reclaims the expired lease, it sees `current_node_id` has not advanced. It re-executes the step with `{run_id}:{node_id}:{sequence}`. If the prior attempt never reached the external service, it executes now; if it did, the service's idempotency ledger absorbs the replay and returns the cached response.
-4. **Durable Delays**: `delay` nodes persist `status='waiting'` and `available_at = now + seconds` on `queue_jobs`, releasing the worker immediately. Crashes during a delay resume cleanly once `available_at` passes.
+### How Relay Guarantees Exactly-Once Execution
+1. **Pre-Execution Step Write**: Before calling any external API, `RunExecutor` appends `steps[n]` with `status: "running"` and `idempotency_key: "{run_id}:{node_id}:{sequence}"`.
+2. **Attempt-Free Stable Key**: The idempotency key includes `sequence` (so legitimate loop iterations get distinct keys) but **never** includes the retry `attempt` number. Retries and crash-resumes send the exact same key.
+3. **Atomic Persist-Then-Advance**: On success, `RunRepository.complete_step()` updates `steps.{n}` AND increments `steps_executed` AND sets `current_node_id = next_node_id` in one atomic MongoDB `update_one` conditioned on `steps_executed == n`.
+4. **Optimistic Fencing Against Zombie Workers**: Because every engine write filters on `steps_executed == n`, a slow/zombie worker whose lease expired cannot overwrite progress made by a worker that reclaimed the run.
+5. **Lease Reclamation**: On every poll tick, workers run `reclaim_expired()`, moving any `leased` job with `lease_expires_at < now` back to `pending`. On resume, the new worker finds `steps[n]` still in `running`, re-executes the call with the same `Idempotency-Key`, and the external service's replay ledger absorbs the duplicate.
+6. **Non-Blocking Durable Delays**: `delay` nodes set `steps[n].status = "waiting"` with `resume_at = now + seconds` and release the queue job with `available_at = resume_at`. Killing the worker mid-delay loses zero state.
 
-## 6. Major Design Decisions & Trade-Offs
+## 6. Rate Limiting & Resilience
+
+- **Inbound API Rate Limiter**: Thread-safe `TokenBucketRateLimiter` (`src/core/rate_limiter.py`) applied via FastAPI middleware per client IP (`RATE_LIMIT_REQUESTS_PER_MINUTE`). Returns `429 Too Many Requests` with `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `Retry-After`.
+- **Outbound AI Rate Limiter**: `OpenRouterProvider` acquires tokens from a dedicated `AI_RATE_LIMIT_RPM` bucket before calling OpenRouter, preventing 429 storms.
+- **Timeouts & Exponential Backoff**: Every external HTTP call (`httpx`) and LLM call enforces strict timeouts (`DEFAULT_HTTP_TIMEOUT_SECONDS`, `AI_TIMEOUT_SECONDS`). Transient errors (timeouts, network failures, HTTP 429/5xx) retry with exponential backoff (`retry_base_delay_seconds * 2^k`) while renewing the worker lease; deterministic 4xx errors fail immediately.
+
+## 7. Major Design Decisions & Trade-Offs
 
 | Decision | Options Considered | Trade-Offs | Choice & Rationale |
 |---|---|---|---|
-| **Database & Queue** | Redis + Celery vs. PostgreSQL vs. SQLite WAL | Redis/Celery adds broker ops overhead; SQLite WAL is single-node only | **SQLAlchemy + SQLite WAL (swappable to PostgreSQL via `DATABASE_URL`)**. Zero-config local durability with atomic CAS leasing and clean migration path to `SELECT ... FOR UPDATE SKIP LOCKED`. |
-| **Rate Limiting** | Fixed window vs. Sliding window vs. Token Bucket | Fixed window allows boundary bursts; Token Bucket smooths traffic and supports controlled bursts | **Thread-safe Token Bucket (`TokenBucketRateLimiter`)** for both inbound API (`429`) and outbound OpenRouter calls. |
-| **Worker Topology** | In-process async task vs. Separate worker process | In-process is simpler to start; separate process isolates crashes and proves durability | **Separate worker process (`python -m src.worker.runner`)** by default, with `WORKER_EMBEDDED=true` option for single-process convenience. |
-| **Durable Delay** | `time.sleep()` in worker vs. `available_at` queue scheduling | `time.sleep()` blocks worker slots and loses state on `kill -9` | **Queue-scheduled `available_at` + `waiting` step** so delays are non-blocking and 100% crash-safe. |
-| **Approval Gating** | Prompt-based instruction vs. Engine DB check | Prompt-only gates can be bypassed by prompt injection | **Engine-level `ApprovalModel` query** before executing any `requires_approval: true` node; AI outputs can never create approval rows. |
+| **Primary Database** | MongoDB (NoSQL) vs. PostgreSQL / SQLite (SQL) | SQL offers strict relational joins and `SELECT ... FOR UPDATE SKIP LOCKED`; MongoDB stores arbitrary workflow JSON definitions, dynamic step inputs/outputs, and embedded traces natively with single-document atomicity | **MongoDB (Atlas M0 free tier / local MongoDB 7)**. Workflow definitions, resolved inputs, and schema-driven AI outputs are inherently hierarchical JSON documents. Embedding `steps[]` in `runs` gives atomic persist-then-advance without multi-document transactions. SQL remains a documented alternative behind the repository layer. |
+| **Queue Backend** | Redis + Celery vs. RabbitMQ vs. MongoDB `queue_jobs` | Dedicated brokers add infrastructure cost and split-brain failure modes between broker and DB | **MongoDB `queue_jobs` with `findOneAndUpdate` leasing**. Keeps queue and state in one datastore, survives restarts, and deploys free on Atlas M0 + Render. |
+| **Worker Topology** | Embedded thread vs. Separate process | Separate process isolates crashes and scales horizontally; free web tiers (Render Free) don't include free background workers | **Supports both via `WORKER_EMBEDDED`**. `false` (separate process) for local/Docker/production; `true` for zero-cost Render Free deployment. |
+| **Approval Gating** | Prompt instructions vs. Engine DB check | Prompt instructions are trivially bypassed by prompt injection (`pay_inject_001`) | **Engine-enforced `approvals` query** before any `requires_approval: true` node. AI outputs can never create or approve records. |
+| **Secret Hygiene** | Returning raw definitions vs. Redacting secrets | Raw definitions risk leaking webhook secrets in console/logs | **`redact_definition()` masks `trigger.secret` as `***redacted***`** on all API responses while preserving the stored secret on draft round-trips. |
+
+## 8. SQL Alternative (Reference Comparison)
+
+If an organization already standardizes on PostgreSQL (e.g., Neon Free Tier):
+- Replace `src/db/mongo.py` and `src/db/repositories.py` with SQLAlchemy repositories implementing the same method signatures (`WorkflowRepository`, `RunRepository`, `ApprovalRepository`, `QueueRepository`, `ScheduleRepository`).
+- Use `JSONB` columns for `definition_snapshot`, `resolved_input`, and `output`, a normalized `steps` table indexed on `(run_id, sequence)`, and `SELECT ... FOR UPDATE SKIP LOCKED` on `queue_jobs`.
+- Neither `src/api/`, `src/services/`, `src/engine/`, nor `src/worker/` needs to change because all persistence is isolated behind `Repositories`.

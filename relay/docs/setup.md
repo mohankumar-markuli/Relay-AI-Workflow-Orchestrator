@@ -1,37 +1,43 @@
-# Environment Setup & Configuration
+# Environment Setup & `.env` Configuration
 
-## 1. Create `.env`
+## 1. Create Your `.env` File
 
-Copy `.env.example` to `.env` in the repository root:
+Inside the `relay/` directory, copy `.env.example` to `.env`:
 
 ```powershell
+cd relay
 Copy-Item .env.example .env
 ```
 
-> **Security Note:** `.env` is listed in `.gitignore`. Never commit real API keys or secrets.
+> **Security Rule:** `.env` is excluded by `.gitignore`. Never commit real API keys, MongoDB passwords, or tokens.
 
-## 2. Environment Variables
+## 2. Required & Optional Environment Variables
 
-| Variable | Default | Description |
-|---|---|---|
-| `RELAY_API_TOKEN` | `relay-demo-token` | Bearer token for platform REST endpoints |
-| `DATABASE_URL` | `sqlite:///./relay.db` | SQLAlchemy connection string (SQLite WAL or PostgreSQL) |
-| `MOCK_WORLD_URL` | `http://localhost:9210` | Base URL for `mock_world.py` |
-| `OPENROUTER_API_KEY` | `""` | Your OpenRouter API key (required when `AI_PROVIDER_MODE=openrouter`) |
-| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter API base URL |
-| `OPENROUTER_MODEL` | `google/gemini-2.0-flash-001` | Default LLM model for `ai` nodes and NL compiler |
-| `AI_PROVIDER_MODE` | `openrouter` | `openrouter` for live LLM calls, `mock` for deterministic offline testing |
-| `RATE_LIMIT_REQUESTS_PER_MINUTE` | `120` | Inbound API Token Bucket limit per client IP |
-| `AI_RATE_LIMIT_RPM` | `30` | Outbound OpenRouter Token Bucket limit |
-| `DEFAULT_HTTP_TIMEOUT_SECONDS` | `10.0` | Timeout for `http_request`, `notify`, and `order_action` |
-| `AI_TIMEOUT_SECONDS` | `30.0` | Timeout for OpenRouter LLM requests |
-| `WORKER_LEASE_SECONDS` | `30` | Lease duration before a crashed worker's job is reclaimed |
-| `WORKER_EMBEDDED` | `false` | Set `true` to run the worker inside the API process (use `false` for separate worker process) |
+| Variable | Required? | Default | Description |
+|---|---|---|---|
+| `MONGODB_URI` | **Yes** | `mongodb://localhost:27017` | Local MongoDB URI or MongoDB Atlas SRV connection string (`mongodb+srv://...`). Use `mongomock://` for in-memory pytest runs only. |
+| `MONGODB_DB` | No | `relay` | MongoDB database name. |
+| `RELAY_API_TOKEN` | **Yes** | `relay-demo-token` | Bearer token required in `Authorization: Bearer <token>` for platform REST APIs. Change to a strong random value in production. |
+| `MOCK_WORLD_URL` | **Yes** | `http://localhost:9210` | Base URL of `scripts/mock_world.py`. |
+| `OPENROUTER_API_KEY` | **Yes** *(for live AI)* | `""` | Your OpenRouter API key (`sk-or-v1-...`). Required when `AI_PROVIDER_MODE=openrouter`. |
+| `AI_PROVIDER_MODE` | No | `openrouter` | Set to `openrouter` for live LLM execution, or `mock` for deterministic offline demos/tests. |
+| `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api/v1` | OpenRouter OpenAI-compatible base URL. |
+| `OPENROUTER_MODEL` | No | `google/gemini-2.0-flash-001` | Model slug used by `ai` nodes and `POST /workflows/compile`. |
+| `RATE_LIMIT_REQUESTS_PER_MINUTE` | No | `120` | Inbound API Token Bucket limit per client IP. |
+| `AI_RATE_LIMIT_RPM` | No | `30` | Outbound OpenRouter Token Bucket limit. |
+| `DEFAULT_HTTP_TIMEOUT_SECONDS` | No | `10` | HTTP timeout for `http_request`, `notify`, and `order_action`. |
+| `AI_TIMEOUT_SECONDS` | No | `30` | HTTP timeout for OpenRouter LLM requests. |
+| `MAX_NODE_RETRIES` | No | `3` | Retry attempts on transient network/5xx/429 errors. |
+| `RETRY_BASE_DELAY_SECONDS` | No | `1` | Base delay for exponential backoff between retries. |
+| `WORKER_POLL_INTERVAL_SECONDS` | No | `0.5` | Queue polling interval when idle. |
+| `WORKER_LEASE_SECONDS` | No | `30` | Lease timeout before a crashed worker's job is reclaimed. |
+| `WORKER_EMBEDDED` | No | `false` | `false` = run separate worker process (`python -m src.worker.runner`); `true` = run worker inside API process (for Render Free tier). |
+| `RELAY_API_URL` | UI only | `http://localhost:8080` | API URL used by the Streamlit console. |
 
-## 3. Initial Data Seeding
+## 3. Automatic Seed Data
 
-On startup, `src/db/seed.py` automatically loads `relay-capstone-main/data/seed_workflows.json` as **Published** workflows:
-1. `wf_support_triage` (webhook, AI classification + approval-gated refund)
-2. `wf_expense_approval` (webhook, deterministic condition + approval gate)
-3. `wf_slow_fulfillment` (manual, 20s durable delay for kill-and-resume drill)
-4. `wf_runaway` (manual, polling loop capped at `max_steps: 12`)
+On startup, `src/db/seed.py` idempotently loads `data/seed_workflows.json` into MongoDB as **Published** workflows:
+1. `wf_support_triage` — Webhook (`whsec_triage_501`), AI classification -> conditional branch -> approval-gated refund or `#support` chat.
+2. `wf_expense_approval` — Webhook (`whsec_expense_774`), deterministic amount check (> \$100 -> finance approval, <= \$100 -> auto-approve).
+3. `wf_slow_fulfillment` — Manual trigger, email -> 20s durable delay -> shipment -> shipped email (built for the kill-and-resume drill).
+4. `wf_runaway` — Manual trigger, infinite polling loop bounded by `limits.max_steps: 12`.
