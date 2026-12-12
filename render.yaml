@@ -6,7 +6,7 @@ services:
     runtime: docker
     rootDir: relay
     plan: free
-    dockerCommand: sh -c "python scripts/mock_world.py --port $PORT"
+    dockerCommand: python -m src.mock_world_entry
     healthCheckPath: /health
 
   - type: web
