@@ -34,3 +34,7 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local submission prep & recordings
+submission/
+
