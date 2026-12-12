@@ -65,6 +65,9 @@ def execute_http_request(
     """Execute an http_request node, attaching Idempotency-Key on mutating methods."""
     method = str(params["method"]).upper()
     url = str(params["url"])
+    world_url = get_settings().mock_world_url.rstrip("/")
+    if url.startswith("http://localhost:9210"):
+        url = world_url + url.removeprefix("http://localhost:9210")
     headers = {str(k): str(v) for k, v in (params.get("headers") or {}).items()}
     if method != "GET":
         headers["Idempotency-Key"] = idempotency_key
