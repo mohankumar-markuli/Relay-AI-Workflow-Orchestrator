@@ -1,15 +1,14 @@
 # Project Structure
 
-`relay-capstone-main/` at the repository root is kept **100% unmodified** as the original reference pack. The complete implementation lives inside `relay/`, which was copied from `relay-capstone-main/` and extended with `src/`, `tests/`, `tools/`, Docker, and documentation.
+The complete Relay application lives inside `relay/`, containing the canonical capstone `data/` and `scripts/` alongside `src/`, `tests/`, `tools/`, Docker, and `docs/`.
 
 ```text
 Relay-AI-Workflow-Orchestrator/
 ├── .github/workflows/ci.yml        # GitHub Actions: validate_pack, ruff, pytest, live MongoDB smoke test, Docker build
 ├── render.yaml                     # Render Free Tier blueprint (relay-mock-world + relay-api)
-├── relay-capstone-main/            # UNMODIFIED base capstone pack (reference only)
 ├── problem_statement.md            # Capstone problem statement
 ├── README.md                       # Root entry point linking into relay/
-└── relay/                          # Production Relay application (built on copy of base pack)
+└── relay/                          # Production Relay application
     ├── data/                       # Canonical node_catalog.json, seed_workflows.json, payloads, nl_eval.jsonl
     ├── scripts/                    # Official mock_world.py, smoke_test.py, duplication_check.py, validate_pack.py
     ├── tools/
@@ -22,7 +21,7 @@ Relay-AI-Workflow-Orchestrator/
     │   ├── installation.md         # Prerequisites and virtual environment setup
     │   ├── project_structure.md    # This file
     │   ├── setup.md                # .env reference and seed data
-    │   ├── verification_report.md  # Full E2E outputs & comparison against relay-capstone-main
+    │   ├── verification_report.md  # Full E2E outputs & capstone requirements matrix
     │   ├── workflow.md             # Lifecycle, node types, triggers, approvals, guardrails
     │   └── (API_CONTRACT.md, DATA_MODEL.md, EVALUATION_GUIDE.md, IMPLEMENTATION_GUIDE.md)
     ├── src/

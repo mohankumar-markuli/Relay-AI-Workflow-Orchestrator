@@ -1,6 +1,6 @@
 # Relay — AI Workflow Orchestrator
 
-A production-grade, durable AI workflow orchestration platform built on **FastAPI**, **MongoDB**, **OpenRouter**, and **Streamlit** (extended directly from a copy of the `relay-capstone-main` pack).
+A production-grade, durable AI workflow orchestration platform built on **FastAPI**, **MongoDB**, **OpenRouter**, and **Streamlit**.
 
 ## Key Capabilities
 

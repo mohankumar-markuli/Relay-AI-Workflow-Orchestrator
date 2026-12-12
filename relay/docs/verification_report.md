@@ -1,10 +1,10 @@
-# Relay Verification & Base-Project Comparison Report
+# Relay Verification & Compliance Report
 
-## 1. Comparison Against Base Project (`relay-capstone-main/`)
+## 1. Capstone Requirements Matrix
 
-`relay-capstone-main/` was left **100% unmodified** (`git status -s relay-capstone-main` is empty). The deliverable in `relay/` was created by copying `relay-capstone-main/` and implementing the full platform inside that copy.
+The deliverable in `relay/` integrates the canonical `data/` and `scripts/` from the base capstone pack with the full MongoDB-backed engine, REST API, worker, Streamlit console, tests, and cloud deployment configuration.
 
-| Capstone Requirement (`relay-capstone-main/`) | Status | Implementation in `relay/` |
+| Capstone Requirement | Status | Implementation in `relay/` |
 |---|---|---|
 | Canonical `data/node_catalog.json` & `data/seed_workflows.json` | Verified | Loaded via `src/engine/catalog.py` & `src/db/seed.py`; `scripts/validate_pack.py` passes |
 | Fixed REST API contract (`docs/API_CONTRACT.md`) | Verified | `src/api/routes/` (`workflows`, `hooks`, `runs`, `approvals`, `health`) — `smoke_test.py` 28/28 PASS |

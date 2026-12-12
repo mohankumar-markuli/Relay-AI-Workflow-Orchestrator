@@ -4,8 +4,7 @@ This repository contains the complete, production-ready implementation of **Rela
 
 ## Repository Layout
 
-- **[`relay/`](relay/)** — The complete Relay application, built on a copy of the base capstone pack (`data/`, `scripts/`, `src/`, `tests/`, `tools/`, `docs/`, `Dockerfile`, `docker-compose.yml`).
-- **[`relay-capstone-main/`](relay-capstone-main/)** — The original base capstone repository, kept **100% unmodified** for reference.
+- **[`relay/`](relay/)** — The complete Relay application (`data/`, `scripts/`, `src/`, `tests/`, `tools/`, `docs/`, `Dockerfile`, `docker-compose.yml`).
 - **[`render.yaml`](render.yaml)** — Zero-cost Render Blueprint for deploying `relay-mock-world` and `relay-api` live.
 - **[`.github/workflows/ci.yml`](.github/workflows/ci.yml)** — GitHub Actions CI running pack validation, Ruff linting, Pytest, live MongoDB smoke test, and Docker build.
 
