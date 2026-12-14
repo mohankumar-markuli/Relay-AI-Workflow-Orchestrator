@@ -8,7 +8,7 @@ A production-grade, durable **AI-first workflow orchestration platform** built w
 
 | Service | Live URL | Description |
 |---|---|---|
-| **Streamlit Operations Console (UI)** | `https://<your-streamlit-app>.streamlit.app` *(update after Streamlit Cloud deploy)* | Interactive console for workflows, run traces, approvals, NL compiler, and chaos testing |
+| **Streamlit Operations Console (UI)** | `https://airtribe-relay.streamlit.app/` *(update after Streamlit Cloud deploy)* | Interactive console for workflows, run traces, approvals, NL compiler, and chaos testing |
 | **Relay FastAPI Backend** | https://relay-api-i4t9.onrender.com | REST API + embedded durable worker backed by MongoDB Atlas M0 |
 | **Interactive API Docs (Swagger)** | https://relay-api-i4t9.onrender.com/docs | OpenAPI explorer for all endpoints |
 | **Health & DB Readiness** | https://relay-api-i4t9.onrender.com/ready | Live MongoDB Atlas connectivity check |
